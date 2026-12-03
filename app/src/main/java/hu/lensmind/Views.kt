@@ -278,7 +278,7 @@ class RemoteKey(
         override fun run() {
             repeating = true
             fire()
-            postDelayed(this, 150)
+            postDelayed(this, 180)
         }
     }
 
@@ -300,7 +300,13 @@ class RemoteKey(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down = true; repeating = false; invalidate()
-                if (repeat) postDelayed(startRepeat, 420)
+                if (repeat) {
+                    // A görgethető panel ne vegye el a nyomva tartott gombot (ez szakította meg a hangerőt).
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    repeating = true
+                    fire()
+                    postDelayed(startRepeat, 400)
+                }
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(startRepeat)
@@ -728,4 +734,192 @@ class RemoteShellDrawable(private val density: Float) : Drawable() {
     override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf }
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/**
+ * HANGERŐ / CSATORNA billenőgomb – a valódi távirányítók függőleges „rocker” gombja.
+ * Felső fele = +, alsó fele = −. Lenyomásra AZONNAL küld, nyomva tartva egyenletesen ismétel,
+ * az ujj a két fél között átcsúsztatható. A görgethető panel nem tudja elvenni az érintést.
+ */
+class RockerKey(
+    c: Context,
+    private val title: String,
+    private val accent: Int,
+    private val onUp: () -> Unit,
+    private val onDown: () -> Unit
+) : View(c) {
+    private val d = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val rect = RectF()
+    private val path = Path()
+    /** 1 = felső (+), -1 = alsó (−), 0 = nincs lenyomva */
+    private var half = 0
+    private var level = 0f   // a „hullám” jelző animációja lenyomáskor
+
+    private val repeater = object : Runnable {
+        override fun run() {
+            if (half == 0) return
+            fire()
+            postDelayed(this, 180)
+        }
+    }
+
+    private fun fire() {
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        level = 1f
+        if (half > 0) onUp() else onDown()
+        invalidate()
+    }
+
+    private fun withA(c: Int, a: Int) = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val w = MeasureSpec.getSize(ws)
+        val h = if (MeasureSpec.getMode(hs) == MeasureSpec.EXACTLY) MeasureSpec.getSize(hs)
+        else (190f * d).toInt()
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                half = if (e.y < height / 2f) 1 else -1
+                fire()
+                postDelayed(repeater, 400)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (half != 0) {
+                    val nh = if (e.y < height / 2f) 1 else -1
+                    if (nh != half) {
+                        half = nh
+                        removeCallbacks(repeater)
+                        fire()
+                        postDelayed(repeater, 400)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(repeater)
+                half = 0
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(repeater)
+        half = 0
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val inset = 6f * d
+        rect.set(inset, inset, w - inset, h - inset)
+        val cr = rect.width() / 2f
+
+        // háttérvilágítás
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 8f * d
+        p.shader = null
+        p.color = withA(accent, if (half != 0) 60 else 24)
+        canvas.drawRoundRect(rect, cr, cr, p)
+
+        // árnyék
+        p.style = Paint.Style.FILL
+        p.color = 0x66000000
+        rect.offset(0f, 3f * d)
+        canvas.drawRoundRect(rect, cr, cr, p)
+        rect.offset(0f, -3f * d)
+
+        // gumi test
+        p.shader = LinearGradient(
+            0f, rect.top, 0f, rect.bottom,
+            0xFF3C424B.toInt(), 0xFF17191D.toInt(), Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, cr, cr, p)
+        p.shader = null
+
+        // lenyomott fél kiemelése
+        if (half != 0) {
+            canvas.save()
+            val mid = h / 2f
+            if (half > 0) canvas.clipRect(rect.left, rect.top, rect.right, mid)
+            else canvas.clipRect(rect.left, mid, rect.right, rect.bottom)
+            p.shader = LinearGradient(
+                0f, if (half > 0) rect.top else rect.bottom, 0f, mid,
+                withA(accent, 150), withA(accent, 20), Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(rect, cr, cr, p)
+            p.shader = null
+            canvas.restore()
+        }
+
+        // fényes perem
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.4f * d
+        p.shader = LinearGradient(
+            0f, rect.top, 0f, rect.bottom,
+            0xAAFFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, cr, cr, p)
+        p.shader = null
+
+        // középső elválasztó horony
+        val mid = h / 2f
+        p.strokeWidth = 2f * d
+        p.color = 0xAA000000.toInt()
+        canvas.drawLine(rect.left + cr * 0.45f, mid, rect.right - cr * 0.45f, mid, p)
+        p.strokeWidth = 1f * d
+        p.color = 0x22FFFFFF
+        canvas.drawLine(rect.left + cr * 0.45f, mid + 1.5f * d, rect.right - cr * 0.45f, mid + 1.5f * d, p)
+
+        // + és − jelek (izzó háttérrel)
+        val cx = w / 2f
+        val s = min(rect.width() * 0.17f, 16f * d)
+        val yUp = rect.top + (mid - rect.top) * 0.42f
+        val yDn = mid + (rect.bottom - mid) * 0.58f
+        for (pass in 0..1) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = max(2.5f * d, s * 0.28f) * (if (pass == 0) 2.6f else 1f)
+            for (sign in intArrayOf(1, -1)) {
+                val active = half == sign
+                p.color = if (pass == 0) withA(accent, if (active) 170 else 80) else 0xFFF2F5FA.toInt()
+                val y = if (sign > 0) yUp else yDn
+                canvas.drawLine(cx - s, y, cx + s, y, p)
+                if (sign > 0) canvas.drawLine(cx, y - s, cx, y + s, p)
+            }
+        }
+
+        // felirat a horony fölött/alatt kis betűvel
+        p.style = Paint.Style.FILL
+        p.color = 0xFFD5DBE6.toInt()
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = Typeface.DEFAULT_BOLD
+        var ts = 11f * d
+        p.textSize = ts
+        while (p.measureText(title) > rect.width() * 0.86f && ts > 7f * d) { ts -= 0.5f; p.textSize = ts }
+        canvas.drawText(title, cx, mid - 6f * d, p)
+
+        // LED-pöttyök: lenyomáskor felvillannak (vizuális visszajelzés minden elküldött jelre)
+        val dots = 3
+        val gap = 7f * d
+        val dy = mid + 9f * d
+        for (i in 0 until dots) {
+            val x = cx + (i - (dots - 1) / 2f) * gap
+            val on = half != 0 && level > 0f
+            p.color = withA(accent, if (on) 230 else 70)
+            canvas.drawCircle(x, dy, 2f * d, p)
+        }
+        if (level > 0f) {
+            level -= 0.25f
+            postInvalidateDelayed(40)
+        }
+    }
 }

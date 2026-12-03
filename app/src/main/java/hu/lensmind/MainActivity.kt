@@ -121,6 +121,8 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val exec = Executors.newSingleThreadExecutor()
     private val io = Executors.newSingleThreadExecutor()
+    private val irExec = Executors.newSingleThreadExecutor()
+    private val irBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private val labeler = ImageLabeling.getClient(
         ImageLabelerOptions.Builder().setConfidenceThreshold(0.6f).build()
     )
@@ -218,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         scanning = false
         handler.removeCallbacksAndMessages(null)
         labeler.close(); scanner.close()
-        exec.shutdown(); io.shutdown()
+        exec.shutdown(); io.shutdown(); irExec.shutdown()
         super.onDestroy()
     }
 
@@ -451,7 +453,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Egyedi dizájnú távirányító-gomb, egyenlő szélességgel egy sorban. */
     private fun rk(icon: KeyIcon, label: String, color: Int, k: Key, repeat: Boolean = false) =
-        RemoteKey(this, icon, label, color, repeat) { send(k) }.apply {
+        RemoteKey(this, icon, label, color, repeat) { send(k, repeatable = repeat) }.apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
         }
@@ -467,11 +469,26 @@ class MainActivity : AppCompatActivity() {
                 RemoteKey(this, KeyIcon.POWER, "BE / KI", cRed, false) { send(Key.POWER) },
                 LinearLayout.LayoutParams(dp(130), dp(112)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) }
             )
-            controls.addView(row(
-                rk(KeyIcon.VOL_DOWN, "Halkabb", cBlue, Key.VOL_DOWN, true),
-                rk(KeyIcon.VOL_UP, "Hangosabb", cBlue, Key.VOL_UP, true),
-                rk(KeyIcon.MUTE, "Némítás", cAmber, Key.MUTE)
-            ))
+            // Új elrendezés: [HANGERŐ billenő] [Némítás + Főmenü] [CSATORNA billenő]
+            val rockerH = dp(190)
+            val mid = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(RemoteKey(this@MainActivity, KeyIcon.MUTE, "Némítás", cAmber, false) { send(Key.MUTE) },
+                    LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, 0, 0, dp(4)) })
+                addView(RemoteKey(this@MainActivity, KeyIcon.HOME, "Főmenü", cOrange, false) { send(Key.HOME) },
+                    LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(4), 0, 0) })
+            }
+            controls.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(RockerKey(this@MainActivity, "HANGERŐ", cBlue,
+                    { send(Key.VOL_UP, repeatable = true) }, { send(Key.VOL_DOWN, repeatable = true) }),
+                    LinearLayout.LayoutParams(0, rockerH, 1f).apply { setMargins(dp(4), dp(8), dp(4), dp(4)) })
+                addView(mid, LinearLayout.LayoutParams(0, rockerH, 1.1f).apply { setMargins(dp(4), dp(8), dp(4), dp(4)) })
+                addView(RockerKey(this@MainActivity, "CSATORNA", cGreen,
+                    { send(Key.CH_UP, repeatable = true) }, { send(Key.CH_DOWN, repeatable = true) }),
+                    LinearLayout.LayoutParams(0, rockerH, 1f).apply { setMargins(dp(4), dp(8), dp(4), dp(4)) })
+            })
             controls.addView(row(brandBtn))
             controls.addView(
                 label("KIS KURZOR – koppints a nyilakra, vagy húzd az ujjad", 11f, grey, true),
@@ -482,12 +499,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8) }
             )
             controls.addView(row(
-                rk(KeyIcon.BACK, "Vissza", cOrange, Key.BACK),
-                rk(KeyIcon.HOME, "Főmenü", cOrange, Key.HOME)
-            ))
-            controls.addView(row(
-                rk(KeyIcon.CH_DOWN, "Csatorna −", cGreen, Key.CH_DOWN, true),
-                rk(KeyIcon.CH_UP, "Csatorna +", cGreen, Key.CH_UP, true)
+                rk(KeyIcon.BACK, "Vissza", cOrange, Key.BACK)
             ))
         } else {
             controls.addView(row(
@@ -877,23 +889,37 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     //  Remote (IR)
     // =====================================================================
-    private fun send(k: Key, b: Brand = brand) {
+    /**
+     * IR küldés külön szálon. A transmit() blokkol, amíg a jel kimegy (Sony-nál ~120 ms),
+     * ezért a UI szálon akadozott a nyomva tartott hangerő. Ismétlésnél, ha az előző jel még
+     * megy, az újat eldobjuk – így nem torlódik fel a sor, és elengedéskor azonnal leáll.
+     */
+    private fun send(k: Key, b: Brand = brand, repeatable: Boolean = false) {
         val m = ir
         if (m == null || !runCatching { m.hasIrEmitter() }.getOrDefault(false)) {
             Logger.d("ir", "nincs IR adó"); toast("Ezen a telefonon nincs IR adó."); return
         }
         val pat = IrCodes.pattern(b, k)
         if (pat == null) { toast("Ehhez az eszközhöz ez a gomb nincs beállítva."); return }
-        runCatching { m.transmit(b.carrier, pat) }
-            .onFailure { Logger.e("ir", "küldés", it); toast("IR hiba: ${it.message}") }
-            .onSuccess {
-                Logger.d("ir", "${b.label} $k")
-                lastCmd = lcdName(k)
-                lastCmdAt = "${b.label} · elküldve ${clockFmt.format(Date())}"
-                if (!scanning) { lcd.main = lastCmd; lcd.caption = lastCmdAt }
-                lcd.flash()
-                flux.pulse()
+        if (irExec.isShutdown) return
+        // Nyomva tartásnál ne torlódjon: ha az előző jel még megy, ezt kihagyjuk.
+        if (!irBusy.compareAndSet(false, true) && repeatable) return
+        irExec.execute {
+            val r = runCatching { m.transmit(b.carrier, pat) }
+            irBusy.set(false)
+            handler.post {
+                if (isDestroyed) return@post
+                r.onFailure { Logger.e("ir", "küldés", it); toast("IR hiba: ${it.message}") }
+                    .onSuccess {
+                        Logger.d("ir", "${b.label} $k")
+                        lastCmd = lcdName(k)
+                        lastCmdAt = "${b.label} · elküldve ${clockFmt.format(Date())}"
+                        if (!scanning) { lcd.main = lastCmd; lcd.caption = lastCmdAt }
+                        lcd.flash()
+                        flux.pulse()
+                    }
             }
+        }
     }
 
     /** Rövid, nagybetűs parancsnév a kijelzőre. */
