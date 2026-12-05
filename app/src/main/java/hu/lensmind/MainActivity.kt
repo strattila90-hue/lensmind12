@@ -261,15 +261,15 @@ class MainActivity : AppCompatActivity() {
         Button(this).apply {
             text = t
             isAllCaps = false
-            textSize = 16f
+            textSize = 18f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             background = neon(color, strong)
             stateListAnimator = null
-            minHeight = dp(52); minimumHeight = dp(52)
+            minHeight = dp(62); minimumHeight = dp(62)
             setShadowLayer(dp(6).toFloat(), 0f, 0f, color)
             setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                it.click()
                 onClick(it)
             }
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -284,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         setTextColor(Color.WHITE)
         background = neon(color)
         layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) }
-        setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onClick() }
+        setOnClickListener { it.click(); onClick() }
     }
 
     private fun row(vararg v: View) = LinearLayout(this).apply {
@@ -302,11 +302,17 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = dp(22).toFloat()
             setStroke(dp(if (strong) 2 else 1), if (strong) color else (color and 0x00FFFFFF) or 0x99000000.toInt())
         }
-        return RippleDrawable(ColorStateList.valueOf((color and 0x00FFFFFF) or 0x55000000), g, null)
+        // térhatás: sötét „oldalfal” a gomb alatt
+        val wall = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFF07080A.toInt()) }
+        val layers = android.graphics.drawable.LayerDrawable(arrayOf(wall, g)).apply {
+            setLayerInset(0, 0, dp(5), 0, 0)
+            setLayerInset(1, 0, 0, 0, dp(5))
+        }
+        return RippleDrawable(ColorStateList.valueOf((color and 0x00FFFFFF) or 0x55000000), layers, null)
     }
 
     private fun remoteBtn(t: String, color: Int, onClick: (View) -> Unit) =
-        neonBtn(t, color, onClick = onClick).apply { background = remoteBg(color); textSize = 15f }
+        neonBtn(t, color, onClick = onClick).apply { background = remoteBg(color); textSize = 17f }
 
     private fun chrome(tv: TextView) {
         tv.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
@@ -477,10 +483,10 @@ class MainActivity : AppCompatActivity() {
         if (brand.cat == Cat.TV) {
             controls.addView(
                 RemoteKey(this, KeyIcon.POWER, "BE / KI", cRed, false) { send(Key.POWER) },
-                LinearLayout.LayoutParams(dp(130), dp(112)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) }
+                LinearLayout.LayoutParams(dp(170), dp(140)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) }
             )
             // Új elrendezés: [HANGERŐ billenő] [Némítás + Főmenü] [CSATORNA billenő]
-            val rockerH = dp(190)
+            val rockerH = dp(250)
             val mid = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -506,7 +512,7 @@ class MainActivity : AppCompatActivity() {
             )
             controls.addView(
                 PadView(this, cBlue) { send(it) },
-                LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8) }
+                LinearLayout.LayoutParams(dp(250), dp(250)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8) }
             )
             controls.addView(row(
                 rk(KeyIcon.BACK, "Vissza", cOrange, Key.BACK)
@@ -653,7 +659,7 @@ class MainActivity : AppCompatActivity() {
             val b = Brand.values().firstOrNull { it.name == uri.getQueryParameter("brand") }
             if (b != null) {
                 brand = b; saveBrand(); buildControls(); refreshUi(); flux.pulse()
-                root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                root.click()
                 toast("QR importálva: ${b.label}")
             }
         } else toast("QR: $raw")

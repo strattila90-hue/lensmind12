@@ -3,6 +3,7 @@ package hu.lensmind
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.media.AudioManager
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
@@ -28,6 +29,21 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** FLUX KONDENZÁTOR – a Y alakú, pulzáló fény. Küldéskor és kereséskor felgyullad. */
+/**
+ * Valódi „klikk”: erős rövid rezgés + kattanó hang, a rendszer érintéshang-beállításától függetlenül.
+ */
+@Suppress("DEPRECATION")
+fun View.click() {
+    performHapticFeedback(
+        HapticFeedbackConstants.KEYBOARD_TAP,
+        HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+    )
+    runCatching {
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+            .playSoundEffect(AudioManager.FX_KEY_CLICK, 0.6f)
+    }
+}
+
 class FluxView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -134,7 +150,7 @@ class PadView(c: Context, private val accent: Int, private val onKey: (Key) -> U
     private var pressed: Key? = null
 
     private fun fire(k: Key) {
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        click()
         onKey(k)
         pressed = k
         invalidate()
@@ -178,8 +194,8 @@ class PadView(c: Context, private val accent: Int, private val onKey: (Key) -> U
         val h = height.toFloat()
         val cx = w / 2f
         val cy = h / 2f
-        val r = min(w, h) / 2f - 3f
         val d = resources.displayMetrics.density
+        val r = min(w, h) / 2f - 8f * d
 
         // külső fény (háttérvilágítás)
         p.style = Paint.Style.STROKE
@@ -187,6 +203,11 @@ class PadView(c: Context, private val accent: Int, private val onKey: (Key) -> U
         p.strokeWidth = 8f * d
         p.color = (accent and 0x00FFFFFF) or 0x30000000
         canvas.drawCircle(cx, cy, r - 4f * d, p)
+
+        // talp + vetett árnyék (térhatás)
+        p.style = Paint.Style.FILL
+        p.color = 0x99000000.toInt()
+        canvas.drawCircle(cx, cy + 6f * d, r - 6f * d, p)
 
         // krómgyűrű
         p.style = Paint.Style.FILL
@@ -225,8 +246,8 @@ class PadView(c: Context, private val accent: Int, private val onKey: (Key) -> U
         // középső OK: domború ezüst gomb
         val okR = r * 0.32f
         p.style = Paint.Style.FILL
-        p.color = 0x66000000
-        canvas.drawCircle(cx, cy + 2f * d, okR, p)
+        p.color = 0x99000000.toInt()
+        canvas.drawCircle(cx, cy + (if (pressed == Key.OK) 1.5f else 5f) * d, okR, p)
         p.shader = if (pressed == Key.OK)
             RadialGradient(cx, cy, okR, Color.WHITE, accent, Shader.TileMode.CLAMP)
         else LinearGradient(
@@ -283,7 +304,7 @@ class RemoteKey(
     }
 
     private fun fire() {
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        click()
         onPress()
     }
 
@@ -292,7 +313,7 @@ class RemoteKey(
     override fun onMeasure(ws: Int, hs: Int) {
         val w = MeasureSpec.getSize(ws)
         val h = if (MeasureSpec.getMode(hs) == MeasureSpec.EXACTLY) MeasureSpec.getSize(hs)
-        else (w * 0.9f).coerceIn(68f * d, 96f * d).toInt()
+        else (w * 1.0f).coerceIn(88f * d, 124f * d).toInt()
         setMeasuredDimension(w, h)
     }
 
@@ -324,43 +345,61 @@ class RemoteKey(
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
-        val h = height.toFloat()
-        val sc = if (down) 0.93f else 1f
-        canvas.save()
-        canvas.scale(sc, sc, w / 2f, h / 2f)
-
+        val fullH = height.toFloat()
+        // Térhatás: a gomb egy „oldalfalon” ül, lenyomva lesüllyed.
+        val depth = 7f * d
+        val press = if (down) depth - 1.5f * d else 0f
         val inset = 6f * d
-        rect.set(inset, inset, w - inset, h - inset)
-        val cr = min(w, h) * 0.42f
+        val cr = min(w, fullH - depth) * 0.42f
         val boost = if (down) 2.2f else 1f
 
         // háttérvilágítás a gomb körül
+        rect.set(inset, inset, w - inset, fullH - inset)
         p.style = Paint.Style.STROKE
         p.strokeWidth = 8f * d
         p.color = withA(accent, (22 * boost).toInt())
         canvas.drawRoundRect(rect, cr, cr, p)
 
-        // árnyék a ház felé
+        // vetett árnyék
         p.style = Paint.Style.FILL
-        p.color = 0x66000000
-        rect.offset(0f, 2.5f * d)
+        p.color = 0x88000000.toInt()
+        rect.set(inset + 2f * d, inset + depth * 0.6f + press, w - inset - 2f * d, fullH - inset + 3f * d)
         canvas.drawRoundRect(rect, cr, cr, p)
-        rect.offset(0f, -2.5f * d)
 
-        // gumi gombtest
+        // oldalfal (a gomb vastagsága)
+        rect.set(inset, inset + press, w - inset, fullH - inset)
+        p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
+            0xFF1A1D22.toInt(), 0xFF07080A.toInt(), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect, cr, cr, p)
+        p.shader = null
+
+        canvas.save()
+        canvas.translate(0f, press)
+        val h = fullH - depth   // innentől a gomb teteje
+        rect.set(inset, inset, w - inset, h - inset)
+
+        // gumi gombtest (domború)
+        p.style = Paint.Style.FILL
         p.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,
-            if (down) withA(accent, 140) else 0xFF3C424B.toInt(),
-            if (down) 0xFF14171B.toInt() else 0xFF17191D.toInt(), Shader.TileMode.CLAMP
+            if (down) withA(accent, 150) else 0xFF4A515B.toInt(),
+            if (down) 0xFF14171B.toInt() else 0xFF1A1D22.toInt(), Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(rect, cr, cr, p)
 
+        // fényes csillanás a felső részen
+        oval.set(rect.left + rect.width() * 0.1f, rect.top + 2f * d,
+            rect.right - rect.width() * 0.1f, rect.top + rect.height() * 0.48f)
+        p.shader = LinearGradient(0f, oval.top, 0f, oval.bottom,
+            if (down) 0x22FFFFFF else 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(oval, cr * 0.8f, cr * 0.8f, p)
+
         // fényes perem (felül világos, alul sötét)
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.4f * d
+        p.strokeWidth = 1.6f * d
         p.shader = LinearGradient(
             0f, rect.top, 0f, rect.bottom,
-            0xAAFFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP
+            0xCCFFFFFF.toInt(), 0x11FFFFFF, Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(rect, cr, cr, p)
         p.shader = null
@@ -370,14 +409,14 @@ class RemoteKey(
         p.color = withA(accent, if (down) 255 else 190)
         val lw = rect.width() * 0.22f
         canvas.drawRoundRect(
-            w / 2f - lw / 2f, rect.bottom - 5f * d, w / 2f + lw / 2f, rect.bottom - 3f * d,
+            w / 2f - lw / 2f, rect.bottom - 6f * d, w / 2f + lw / 2f, rect.bottom - 3.5f * d,
             2f * d, 2f * d, p
         )
 
         // ikon + felirat
         val hasLabel = label.isNotEmpty()
         val iy = if (hasLabel) h * 0.40f else h / 2f
-        val isz = min(w, h) * 0.2f
+        val isz = min(w, h) * 0.22f
         if (icon != KeyIcon.SWATCH) drawIcon(canvas, w / 2f, iy, isz, withA(accent, if (down) 150 else 90), 2.6f)
         drawIcon(canvas, w / 2f, iy, isz, 0xFFF2F5FA.toInt(), 1f)
         if (hasLabel) {
@@ -768,7 +807,7 @@ class RockerKey(
     }
 
     private fun fire() {
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        click()
         level = 1f
         if (half > 0) onUp() else onDown()
         invalidate()
@@ -946,7 +985,7 @@ class VolumeSlider(
     private var anim: ValueAnimator? = null
     private val dead = 0.12f
 
-    private fun range() = (height / 2f - 30f * d).coerceAtLeast(1f)
+    private fun range() = (height / 2f - 38f * d).coerceAtLeast(1f)
 
     private val repeater = object : Runnable {
         override fun run() {
@@ -959,7 +998,7 @@ class VolumeSlider(
     }
 
     private fun fire() {
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        click()
         flash = 1f
         if (dir > 0) onUp() else onDown()
         invalidate()
@@ -1025,10 +1064,12 @@ class VolumeSlider(
         val cx = w / 2f
         val mid = h / 2f
 
-        // test
+        // test, térhatású oldalfallal
         p.style = Paint.Style.FILL
-        p.color = 0x66000000
-        rect.offset(0f, 3f * d); canvas.drawRoundRect(rect, cr, cr, p); rect.offset(0f, -3f * d)
+        p.color = 0x88000000.toInt()
+        rect.offset(0f, 9f * d); canvas.drawRoundRect(rect, cr, cr, p); rect.offset(0f, -9f * d)
+        p.color = 0xFF08090B.toInt()
+        rect.offset(0f, 6f * d); canvas.drawRoundRect(rect, cr, cr, p); rect.offset(0f, -6f * d)
         p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
             0xFF3C424B.toInt(), 0xFF17191D.toInt(), Shader.TileMode.CLAMP)
         canvas.drawRoundRect(rect, cr, cr, p)
@@ -1064,11 +1105,16 @@ class VolumeSlider(
         canvas.drawText("−", cx, rect.bottom - 8f * d, p)
 
         // gomb
-        val r = 15f * d
+        val r = 20f * d
         p.color = withA(accent, (60 + 120 * flash).toInt())
-        canvas.drawCircle(cx, ty, r + 6f * d, p)
+        canvas.drawCircle(cx, ty, r + 7f * d, p)
+        p.color = 0x99000000.toInt()
+        canvas.drawCircle(cx, ty + 4f * d, r, p)
         p.shader = LinearGradient(0f, ty - r, 0f, ty + r,
             0xFFE6E9EE.toInt(), 0xFF8A919B.toInt(), Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, ty, r, p)
+        p.shader = RadialGradient(cx - r * 0.3f, ty - r * 0.4f, r * 0.7f,
+            0xAAFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, ty, r, p)
         p.shader = null
 
