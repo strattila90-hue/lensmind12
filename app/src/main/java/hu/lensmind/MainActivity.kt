@@ -16,6 +16,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.RippleDrawable
 import android.hardware.ConsumerIrManager
 import android.net.Uri
@@ -294,25 +296,32 @@ class MainActivity : AppCompatActivity() {
 
     /** Sötét gumi gomb a távirányító előlapján, színes LED-szegéllyel. */
     private fun remoteBg(color: Int, strong: Boolean = false): Drawable {
-        val g = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            if (strong) intArrayOf((color and 0x00FFFFFF) or 0x66000000, 0xFF15181C.toInt())
-            else intArrayOf(0xFF383E46.toInt(), 0xFF17191D.toInt())
-        ).apply {
-            cornerRadius = dp(22).toFloat()
-            setStroke(dp(if (strong) 2 else 1), if (strong) color else (color and 0x00FFFFFF) or 0x99000000.toInt())
+        // Képregény-stílus: egyszínű lap, vastag fekete kontúr, kemény árnyék jobbra-le.
+        val ink = Toon.INK
+        val sh = dp(5)
+        fun face() = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(if (strong) color else 0xFF2E333B.toInt())
+            setStroke(dp(3), ink)
         }
-        // térhatás: sötét „oldalfal” a gomb alatt
-        val wall = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xFF07080A.toInt()) }
-        val layers = android.graphics.drawable.LayerDrawable(arrayOf(wall, g)).apply {
-            setLayerInset(0, 0, dp(5), 0, 0)
-            setLayerInset(1, 0, 0, 0, dp(5))
+        val shadow = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(ink) }
+        val normal = LayerDrawable(arrayOf<Drawable>(shadow, face())).apply {
+            setLayerInset(0, sh, sh, 0, 0)
+            setLayerInset(1, 0, 0, sh, sh)
         }
-        return RippleDrawable(ColorStateList.valueOf((color and 0x00FFFFFF) or 0x55000000), layers, null)
+        val pressed = LayerDrawable(arrayOf<Drawable>(face())).apply { setLayerInset(0, sh, sh, 0, 0) }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(), normal)
+        }
     }
 
     private fun remoteBtn(t: String, color: Int, onClick: (View) -> Unit) =
-        neonBtn(t, color, onClick = onClick).apply { background = remoteBg(color); textSize = 17f }
+        neonBtn(t, color, onClick = onClick).apply {
+            background = remoteBg(color); textSize = 17f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            setShadowLayer(1f, dp(2).toFloat(), dp(2).toFloat(), Toon.INK)
+        }
 
     private fun chrome(tv: TextView) {
         tv.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->

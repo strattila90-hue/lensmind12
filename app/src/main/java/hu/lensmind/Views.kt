@@ -44,6 +44,74 @@ fun View.click() {
     }
 }
 
+/** Képregény (cartoon) stílus közös elemei: vastag fekete kontúr, egyszínű kitöltés, kemény árnyék. */
+object Toon {
+    const val INK = 0xFF15121A.toInt()
+    const val CREAM = 0xFFFFF3D1.toInt()
+    const val YELLOW = 0xFFFFD23F.toInt()
+
+    /** Gombtest: kemény fekete árnyék jobbra-le; lenyomva a gomb „belecsúszik” az árnyékába. */
+    fun body(c: Canvas, p: Paint, r: RectF, cr: Float, fill: Int, d: Float, pressed: Boolean, shadow: Float) {
+        val off = if (pressed) shadow else 0f
+        p.shader = null
+        p.style = Paint.Style.FILL
+        if (!pressed) {
+            p.color = INK
+            r.offset(shadow, shadow); c.drawRoundRect(r, cr, cr, p); r.offset(-shadow, -shadow)
+        }
+        r.offset(off, off)
+        p.color = fill
+        c.drawRoundRect(r, cr, cr, p)
+        // fehér csillanás bal-felül
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 3.5f * d
+        p.color = 0xD9FFFFFF.toInt()
+        val hx = r.left + cr * 0.6f + 6f * d
+        val hy = r.top + 7.5f * d
+        val len = min(r.width() * 0.22f, 34f * d)
+        c.drawLine(hx, hy, hx + len, hy, p)
+        c.drawLine(hx + len + 7f * d, hy, hx + len + 8f * d, hy, p)
+        // vastag kontúr
+        p.strokeWidth = 3.5f * d
+        p.color = INK
+        c.drawRoundRect(r, cr, cr, p)
+        r.offset(-off, -off)
+    }
+
+    /** Akcióvonalak egy pont körül (lenyomáskor). */
+    fun burst(c: Canvas, p: Paint, x: Float, y: Float, d: Float, from: Float = -100f, to: Float = 10f) {
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 3f * d
+        p.color = INK
+        var a = from
+        while (a <= to) {
+            val rad = Math.toRadians(a.toDouble())
+            val cs = cos(rad).toFloat(); val sn = sin(rad).toFloat()
+            c.drawLine(x + cs * 6f * d, y + sn * 6f * d, x + cs * 15f * d, y + sn * 15f * d, p)
+            a += 36f
+        }
+    }
+
+    /** Fekete körvonalas felirat. */
+    fun text(c: Canvas, p: Paint, t: String, x: Float, y: Float, size: Float, fill: Int, d: Float) {
+        p.shader = null
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+        p.textSize = size
+        p.style = Paint.Style.STROKE
+        p.strokeJoin = Paint.Join.ROUND
+        p.strokeWidth = max(2.5f * d, size * 0.2f)
+        p.color = INK
+        c.drawText(t, x, y, p)
+        p.style = Paint.Style.FILL
+        p.color = fill
+        c.drawText(t, x, y, p)
+    }
+}
+
 class FluxView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -192,81 +260,65 @@ class PadView(c: Context, private val accent: Int, private val onKey: (Key) -> U
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val cx = w / 2f
-        val cy = h / 2f
         val d = resources.displayMetrics.density
-        val r = min(w, h) / 2f - 8f * d
+        val sh = 6f * d
+        val cx = (w - sh) / 2f
+        val cy = (h - sh) / 2f
+        val r = min(w, h) / 2f - 6f * d - sh / 2f
+        p.shader = null
 
-        // külső fény (háttérvilágítás)
+        // kemény árnyék + krémszínű tárcsa + vastag kontúr
+        p.style = Paint.Style.FILL
+        p.color = Toon.INK
+        canvas.drawCircle(cx + sh, cy + sh, r, p)
+        p.color = Toon.CREAM
+        canvas.drawCircle(cx, cy, r, p)
         p.style = Paint.Style.STROKE
-        p.shader = null
-        p.strokeWidth = 8f * d
-        p.color = (accent and 0x00FFFFFF) or 0x30000000
-        canvas.drawCircle(cx, cy, r - 4f * d, p)
-
-        // talp + vetett árnyék (térhatás)
-        p.style = Paint.Style.FILL
-        p.color = 0x99000000.toInt()
-        canvas.drawCircle(cx, cy + 6f * d, r - 6f * d, p)
-
-        // krómgyűrű
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(
-            0f, cy - r, 0f, cy + r,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFB9C0C8.toInt(), 0xFF6C737C.toInt(), 0xFFDDE2E8.toInt()),
-            floatArrayOf(0f, 0.45f, 0.55f, 1f), Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, r - 6f * d, p)
-
-        // sötét gumi tárcsa
-        p.shader = RadialGradient(cx, cy - r * 0.3f, r, 0xFF3A4049.toInt(), 0xFF121418.toInt(), Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, r - 10f * d, p)
-        p.shader = null
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 4f * d
+        p.color = Toon.INK
+        canvas.drawCircle(cx, cy, r, p)
+        // csillanás
+        p.strokeWidth = 4f * d
+        p.color = Color.WHITE
+        rect.set(cx - r * 0.82f, cy - r * 0.82f, cx + r * 0.82f, cy + r * 0.82f)
+        canvas.drawArc(rect, 200f, 45f, false, p)
 
         val keys = arrayOf(Key.UP, Key.RIGHT, Key.DOWN, Key.LEFT)
         for (i in 0..3) {
             canvas.save()
             canvas.rotate(90f * i, cx, cy)
             path.reset()
-            path.moveTo(cx, cy - r * 0.78f)
-            path.lineTo(cx - r * 0.16f, cy - r * 0.55f)
-            path.lineTo(cx + r * 0.16f, cy - r * 0.55f)
+            path.moveTo(cx, cy - r * 0.8f)
+            path.lineTo(cx - r * 0.2f, cy - r * 0.52f)
+            path.lineTo(cx + r * 0.2f, cy - r * 0.52f)
             path.close()
             val on = pressed == keys[i]
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 6f * d
-            p.color = (accent and 0x00FFFFFF) or (if (on) 0xAA000000.toInt() else 0x44000000)
-            canvas.drawPath(path, p)
             p.style = Paint.Style.FILL
-            p.color = if (on) Color.WHITE else accent
+            p.color = if (on) Toon.YELLOW else accent
             canvas.drawPath(path, p)
+            p.style = Paint.Style.STROKE
+            p.strokeJoin = Paint.Join.ROUND
+            p.strokeWidth = 3.5f * d
+            p.color = Toon.INK
+            canvas.drawPath(path, p)
+            if (on) Toon.burst(canvas, p, cx, cy - r * 0.88f, d, -150f, -30f)
             canvas.restore()
         }
 
-        // középső OK: domború ezüst gomb
+        // OK: lenyomva belecsúszik az árnyékába
         val okR = r * 0.32f
+        val okOn = pressed == Key.OK
+        val o = if (okOn) 4f * d else 0f
         p.style = Paint.Style.FILL
-        p.color = 0x99000000.toInt()
-        canvas.drawCircle(cx, cy + (if (pressed == Key.OK) 1.5f else 5f) * d, okR, p)
-        p.shader = if (pressed == Key.OK)
-            RadialGradient(cx, cy, okR, Color.WHITE, accent, Shader.TileMode.CLAMP)
-        else LinearGradient(
-            0f, cy - okR, 0f, cy + okR,
-            intArrayOf(0xFFF7F9FB.toInt(), 0xFFC9CFD6.toInt(), 0xFF8D949D.toInt()),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, okR, p)
-        p.shader = null
+        if (!okOn) { p.color = Toon.INK; canvas.drawCircle(cx + 4f * d, cy + 4f * d, okR, p) }
+        p.color = if (okOn) Toon.YELLOW else accent
+        canvas.drawCircle(cx + o, cy + o, okR, p)
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.5f * d
-        p.color = accent
-        canvas.drawCircle(cx, cy, okR, p)
-        p.style = Paint.Style.FILL
-        p.color = 0xFF1B1F25.toInt()
-        p.textAlign = Paint.Align.CENTER
-        p.textSize = r * 0.2f
-        p.typeface = Typeface.DEFAULT_BOLD
-        canvas.drawText("OK", cx, cy + p.textSize * 0.35f, p)
+        p.strokeWidth = 3.5f * d
+        p.color = Toon.INK
+        canvas.drawCircle(cx + o, cy + o, okR, p)
+        Toon.text(canvas, p, "OK", cx + o, cy + o + okR * 0.25f, okR * 0.7f, Color.WHITE, d)
     }
 }
 
@@ -345,90 +397,40 @@ class RemoteKey(
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
-        val fullH = height.toFloat()
-        // Térhatás: a gomb egy „oldalfalon” ül, lenyomva lesüllyed.
-        val depth = 7f * d
-        val press = if (down) depth - 1.5f * d else 0f
-        val inset = 6f * d
-        val cr = min(w, fullH - depth) * 0.42f
-        val boost = if (down) 2.2f else 1f
-
-        // háttérvilágítás a gomb körül
-        rect.set(inset, inset, w - inset, fullH - inset)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 8f * d
-        p.color = withA(accent, (22 * boost).toInt())
-        canvas.drawRoundRect(rect, cr, cr, p)
-
-        // vetett árnyék
-        p.style = Paint.Style.FILL
-        p.color = 0x88000000.toInt()
-        rect.set(inset + 2f * d, inset + depth * 0.6f + press, w - inset - 2f * d, fullH - inset + 3f * d)
-        canvas.drawRoundRect(rect, cr, cr, p)
-
-        // oldalfal (a gomb vastagsága)
-        rect.set(inset, inset + press, w - inset, fullH - inset)
-        p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
-            0xFF1A1D22.toInt(), 0xFF07080A.toInt(), Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(rect, cr, cr, p)
-        p.shader = null
-
+        val h = height.toFloat()
+        val sh = 6f * d
+        val m = 4f * d
+        // enyhe, gombonként eltérő dőlés – kézzel rajzolt hatás
+        val tilt = (Math.floorMod(label.hashCode(), 3) - 1) * 1.6f
         canvas.save()
-        canvas.translate(0f, press)
-        val h = fullH - depth   // innentől a gomb teteje
-        rect.set(inset, inset, w - inset, h - inset)
-
-        // gumi gombtest (domború)
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(
-            0f, rect.top, 0f, rect.bottom,
-            if (down) withA(accent, 150) else 0xFF4A515B.toInt(),
-            if (down) 0xFF14171B.toInt() else 0xFF1A1D22.toInt(), Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rect, cr, cr, p)
-
-        // fényes csillanás a felső részen
-        oval.set(rect.left + rect.width() * 0.1f, rect.top + 2f * d,
-            rect.right - rect.width() * 0.1f, rect.top + rect.height() * 0.48f)
-        p.shader = LinearGradient(0f, oval.top, 0f, oval.bottom,
-            if (down) 0x22FFFFFF else 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(oval, cr * 0.8f, cr * 0.8f, p)
-
-        // fényes perem (felül világos, alul sötét)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.6f * d
-        p.shader = LinearGradient(
-            0f, rect.top, 0f, rect.bottom,
-            0xCCFFFFFF.toInt(), 0x11FFFFFF, Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rect, cr, cr, p)
-        p.shader = null
-
-        // kis színes LED-csík alul
-        p.style = Paint.Style.FILL
-        p.color = withA(accent, if (down) 255 else 190)
-        val lw = rect.width() * 0.22f
-        canvas.drawRoundRect(
-            w / 2f - lw / 2f, rect.bottom - 6f * d, w / 2f + lw / 2f, rect.bottom - 3.5f * d,
-            2f * d, 2f * d, p
-        )
-
-        // ikon + felirat
+        canvas.rotate(if (down) 0f else tilt, w / 2f, h / 2f)
+        rect.set(m, m, w - m - sh, h - m - sh)
+        val cr = min(rect.width(), rect.height()) * 0.3f
+        Toon.body(canvas, p, rect, cr, if (icon == KeyIcon.SWATCH) Toon.CREAM else accent, d, down, sh)
+        val off = if (down) sh else 0f
+        val cx = rect.centerX() + off
         val hasLabel = label.isNotEmpty()
-        val iy = if (hasLabel) h * 0.40f else h / 2f
-        val isz = min(w, h) * 0.22f
-        if (icon != KeyIcon.SWATCH) drawIcon(canvas, w / 2f, iy, isz, withA(accent, if (down) 150 else 90), 2.6f)
-        drawIcon(canvas, w / 2f, iy, isz, 0xFFF2F5FA.toInt(), 1f)
-        if (hasLabel) {
-            p.style = Paint.Style.FILL
-            p.color = 0xFFD5DBE6.toInt()
-            p.textAlign = Paint.Align.CENTER
-            p.typeface = Typeface.DEFAULT_BOLD
-            var ts = min(w, h) * 0.15f
-            p.textSize = ts
-            while (p.measureText(label) > w * 0.8f && ts > 8f * d) { ts -= 1f; p.textSize = ts }
-            canvas.drawText(label, w / 2f, h * 0.80f, p)
+        val iy = rect.top + off + rect.height() * (if (hasLabel) 0.40f else 0.5f)
+        val isz = min(rect.width(), rect.height()) * 0.22f
+        if (icon == KeyIcon.SWATCH) {
+            drawIcon(canvas, cx, iy, isz, Toon.INK, 1f)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 3f * d
+            p.color = Toon.INK
+            canvas.drawCircle(cx, iy, isz * 0.85f, p)
+        } else {
+            drawIcon(canvas, cx, iy, isz, Toon.INK, 2.3f)
+            drawIcon(canvas, cx, iy, isz, Color.WHITE, 1f)
         }
+        if (hasLabel) {
+            p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            var ts = min(rect.width(), rect.height()) * 0.17f
+            p.textSize = ts
+            while (p.measureText(label) > rect.width() * 0.82f && ts > 8f * d) { ts -= 1f; p.textSize = ts }
+            Toon.text(canvas, p, label, cx, rect.top + off + rect.height() * 0.84f, ts,
+                if (icon == KeyIcon.SWATCH) Toon.INK else Color.WHITE, d)
+        }
+        if (down) Toon.burst(canvas, p, rect.right + off, rect.top + off, d)
         canvas.restore()
     }
 
@@ -859,102 +861,62 @@ class RockerKey(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val inset = 6f * d
-        rect.set(inset, inset, w - inset, h - inset)
+        val sh = 6f * d
+        val m = 4f * d
+        rect.set(m, m, w - m - sh, h - m - sh)
         val cr = rect.width() / 2f
+        val mid = rect.centerY()
+        Toon.body(canvas, p, rect, cr, Toon.CREAM, d, false, sh)
 
-        // háttérvilágítás
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 8f * d
-        p.shader = null
-        p.color = withA(accent, if (half != 0) 60 else 24)
-        canvas.drawRoundRect(rect, cr, cr, p)
-
-        // árnyék
-        p.style = Paint.Style.FILL
-        p.color = 0x66000000
-        rect.offset(0f, 3f * d)
-        canvas.drawRoundRect(rect, cr, cr, p)
-        rect.offset(0f, -3f * d)
-
-        // gumi test
-        p.shader = LinearGradient(
-            0f, rect.top, 0f, rect.bottom,
-            0xFF3C424B.toInt(), 0xFF17191D.toInt(), Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rect, cr, cr, p)
-        p.shader = null
-
-        // lenyomott fél kiemelése
+        // lenyomott fél: élénk színnel kitöltve
         if (half != 0) {
             canvas.save()
-            val mid = h / 2f
             if (half > 0) canvas.clipRect(rect.left, rect.top, rect.right, mid)
             else canvas.clipRect(rect.left, mid, rect.right, rect.bottom)
-            p.shader = LinearGradient(
-                0f, if (half > 0) rect.top else rect.bottom, 0f, mid,
-                withA(accent, 150), withA(accent, 20), Shader.TileMode.CLAMP
-            )
+            p.style = Paint.Style.FILL
+            p.color = accent
             canvas.drawRoundRect(rect, cr, cr, p)
-            p.shader = null
             canvas.restore()
-        }
-
-        // fényes perem
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.4f * d
-        p.shader = LinearGradient(
-            0f, rect.top, 0f, rect.bottom,
-            0xAAFFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rect, cr, cr, p)
-        p.shader = null
-
-        // középső elválasztó horony
-        val mid = h / 2f
-        p.strokeWidth = 2f * d
-        p.color = 0xAA000000.toInt()
-        canvas.drawLine(rect.left + cr * 0.45f, mid, rect.right - cr * 0.45f, mid, p)
-        p.strokeWidth = 1f * d
-        p.color = 0x22FFFFFF
-        canvas.drawLine(rect.left + cr * 0.45f, mid + 1.5f * d, rect.right - cr * 0.45f, mid + 1.5f * d, p)
-
-        // + és − jelek (izzó háttérrel)
-        val cx = w / 2f
-        val s = min(rect.width() * 0.17f, 16f * d)
-        val yUp = rect.top + (mid - rect.top) * 0.42f
-        val yDn = mid + (rect.bottom - mid) * 0.58f
-        for (pass in 0..1) {
             p.style = Paint.Style.STROKE
-            p.strokeWidth = max(2.5f * d, s * 0.28f) * (if (pass == 0) 2.6f else 1f)
-            for (sign in intArrayOf(1, -1)) {
-                val active = half == sign
-                p.color = if (pass == 0) withA(accent, if (active) 170 else 80) else 0xFFF2F5FA.toInt()
-                val y = if (sign > 0) yUp else yDn
-                canvas.drawLine(cx - s, y, cx + s, y, p)
-                if (sign > 0) canvas.drawLine(cx, y - s, cx, y + s, p)
-            }
+            p.strokeWidth = 3.5f * d
+            p.color = Toon.INK
+            canvas.drawRoundRect(rect, cr, cr, p)
         }
+        // középvonal
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3.5f * d
+        p.color = Toon.INK
+        canvas.drawLine(rect.left, mid, rect.right, mid, p)
 
-        // felirat a horony fölött/alatt kis betűvel
+        // + / −
+        val cx = rect.centerX()
+        val ts = min(rect.width() * 0.55f, 44f * d)
+        val yUp = rect.top + (mid - rect.top) * 0.5f + ts * 0.35f
+        val yDn = mid + (rect.bottom - mid) * 0.5f + ts * 0.35f
+        Toon.text(canvas, p, "+", cx, yUp, ts, if (half > 0) Color.WHITE else accent, d)
+        Toon.text(canvas, p, "−", cx, yDn, ts, if (half < 0) Color.WHITE else accent, d)
+
+        // felirat-címke a középvonalon
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+        var ls = 10f * d
+        p.textSize = ls
+        while (p.measureText(title) > rect.width() * 0.8f && ls > 7f * d) { ls -= 0.5f; p.textSize = ls }
+        val tw = p.measureText(title) / 2f + 6f * d
+        val tag = RectF(cx - tw, mid - ls * 0.85f, cx + tw, mid + ls * 0.75f)
         p.style = Paint.Style.FILL
-        p.color = 0xFFD5DBE6.toInt()
+        p.color = Toon.YELLOW
+        canvas.drawRoundRect(tag, 4f * d, 4f * d, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.5f * d
+        p.color = Toon.INK
+        canvas.drawRoundRect(tag, 4f * d, 4f * d, p)
+        p.style = Paint.Style.FILL
         p.textAlign = Paint.Align.CENTER
-        p.typeface = Typeface.DEFAULT_BOLD
-        var ts = 11f * d
-        p.textSize = ts
-        while (p.measureText(title) > rect.width() * 0.86f && ts > 7f * d) { ts -= 0.5f; p.textSize = ts }
-        canvas.drawText(title, cx, mid - 6f * d, p)
+        canvas.drawText(title, cx, mid + ls * 0.35f, p)
 
-        // LED-pöttyök: lenyomáskor felvillannak (vizuális visszajelzés minden elküldött jelre)
-        val dots = 3
-        val gap = 7f * d
-        val dy = mid + 9f * d
-        for (i in 0 until dots) {
-            val x = cx + (i - (dots - 1) / 2f) * gap
-            val on = half != 0 && level > 0f
-            p.color = withA(accent, if (on) 230 else 70)
-            canvas.drawCircle(x, dy, 2f * d, p)
+        if (half != 0 && level > 0f) {
+            Toon.burst(canvas, p, rect.right, if (half > 0) rect.top + cr * 0.5f else rect.bottom - cr * 0.5f, d,
+                if (half > 0) -100f else -10f, if (half > 0) 10f else 100f)
         }
         if (level > 0f) {
             level -= 0.25f
@@ -1058,74 +1020,66 @@ class VolumeSlider(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val inset = 6f * d
-        rect.set(inset, inset, w - inset, h - inset)
+        val sh = 6f * d
+        val m = 4f * d
+        rect.set(m, m, w - m - sh, h - m - sh)
         val cr = min(rect.width(), rect.height()) / 2f
-        val cx = w / 2f
+        val cx = w / 2f - sh / 2f
         val mid = h / 2f
+        Toon.body(canvas, p, rect, cr, Toon.CREAM, d, false, sh)
 
-        // test, térhatású oldalfallal
-        p.style = Paint.Style.FILL
-        p.color = 0x88000000.toInt()
-        rect.offset(0f, 9f * d); canvas.drawRoundRect(rect, cr, cr, p); rect.offset(0f, -9f * d)
-        p.color = 0xFF08090B.toInt()
-        rect.offset(0f, 6f * d); canvas.drawRoundRect(rect, cr, cr, p); rect.offset(0f, -6f * d)
-        p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
-            0xFF3C424B.toInt(), 0xFF17191D.toInt(), Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(rect, cr, cr, p)
-        p.shader = null
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.4f * d
-        p.color = withA(accent, if (dir != 0) 200 else 90)
-        canvas.drawRoundRect(rect, cr, cr, p)
-
-        // sín
+        // sín: fekete cső fehér belsővel
         val top = mid - range()
         val bot = mid + range()
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 12f * d
+        p.color = Toon.INK
+        canvas.drawLine(cx, top, cx, bot, p)
         p.strokeWidth = 6f * d
-        p.color = 0xFF0B0C0E.toInt()
+        p.color = Color.WHITE
         canvas.drawLine(cx, top, cx, bot, p)
         // kitöltés a középtől a gombig
         val ty = mid - pos * range()
-        p.color = withA(accent, 230)
+        p.color = accent
         canvas.drawLine(cx, mid, cx, ty, p)
         // középjel
-        p.strokeWidth = 2f * d
-        p.color = 0x88FFFFFF.toInt()
-        canvas.drawLine(cx - 14f * d, mid, cx + 14f * d, mid, p)
+        p.strokeWidth = 3.5f * d
+        p.color = Toon.INK
+        canvas.drawLine(cx - 18f * d, mid, cx + 18f * d, mid, p)
 
-        // + / − jelek
+        // + / −
+        val ts = 26f * d
+        Toon.text(canvas, p, "+", cx, rect.top + 28f * d, ts, if (dir > 0) accent else Color.WHITE, d)
+        Toon.text(canvas, p, "−", cx, rect.bottom - 10f * d, ts, if (dir < 0) accent else Color.WHITE, d)
+
+        // gomb: kemény árnyék, élénk szín, vastag kontúr, csillanás
+        val r = 21f * d
         p.style = Paint.Style.FILL
-        p.textAlign = Paint.Align.CENTER
-        p.typeface = Typeface.DEFAULT_BOLD
-        p.textSize = 20f * d
-        p.color = if (dir > 0) accent else 0xCCFFFFFF.toInt()
-        canvas.drawText("+", cx, rect.top + 22f * d, p)
-        p.color = if (dir < 0) accent else 0xCCFFFFFF.toInt()
-        canvas.drawText("−", cx, rect.bottom - 8f * d, p)
-
-        // gomb
-        val r = 20f * d
-        p.color = withA(accent, (60 + 120 * flash).toInt())
-        canvas.drawCircle(cx, ty, r + 7f * d, p)
-        p.color = 0x99000000.toInt()
-        canvas.drawCircle(cx, ty + 4f * d, r, p)
-        p.shader = LinearGradient(0f, ty - r, 0f, ty + r,
-            0xFFE6E9EE.toInt(), 0xFF8A919B.toInt(), Shader.TileMode.CLAMP)
+        p.color = Toon.INK
+        canvas.drawCircle(cx + 4f * d, ty + 4f * d, r, p)
+        p.color = if (dir != 0) Toon.YELLOW else accent
         canvas.drawCircle(cx, ty, r, p)
-        p.shader = RadialGradient(cx - r * 0.3f, ty - r * 0.4f, r * 0.7f,
-            0xAAFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3.5f * d
+        p.color = Toon.INK
         canvas.drawCircle(cx, ty, r, p)
-        p.shader = null
+        p.strokeWidth = 3.5f * d
+        p.color = 0xE6FFFFFF.toInt()
+        rect.set(cx - r * 0.6f, ty - r * 0.6f, cx + r * 0.6f, ty + r * 0.6f)
+        canvas.drawArc(rect, 200f, 60f, false, p)
 
-        // felirat
-        p.textSize = 9f * d
-        p.color = 0xAAFFFFFF.toInt()
+        // felirat oldalt, elforgatva
         canvas.save()
-        canvas.rotate(-90f, rect.left + 12f * d, mid)
-        canvas.drawText(title, rect.left + 12f * d, mid + 3f * d, p)
+        val lx = m + 14f * d
+        canvas.rotate(-90f, lx, mid)
+        Toon.text(canvas, p, title, lx, mid + 4f * d, 11f * d, Toon.YELLOW, d)
         canvas.restore()
 
-        if (flash > 0f) { flash = max(0f, flash - 0.08f); postInvalidateOnAnimation() }
+        if (flash > 0f) {
+            Toon.burst(canvas, p, cx + r * 0.7f, ty - r * 0.7f, d)
+            flash = max(0f, flash - 0.1f)
+            postInvalidateOnAnimation()
+        }
     }
 }
