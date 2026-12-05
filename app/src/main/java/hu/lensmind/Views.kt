@@ -923,3 +923,163 @@ class RockerKey(
         }
     }
 }
+
+/**
+ * Hangerő-csúszka. Alaphelyzetben a gomb KÖZÉPEN áll.
+ * Felfelé húzva hangosít, lefelé húzva halkít; minél messzebb húzod, annál gyorsabban.
+ * Elengedésre visszaugrik középre. Koppintás a felső/alsó félre = egy lépés.
+ */
+class VolumeSlider(
+    c: Context,
+    private val title: String,
+    private val accent: Int,
+    private val onUp: () -> Unit,
+    private val onDown: () -> Unit
+) : View(c) {
+    private val d = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val rect = RectF()
+    /** -1..1: 1 = teljesen fent (+), -1 = teljesen lent (−), 0 = közép */
+    private var pos = 0f
+    private var dir = 0
+    private var flash = 0f
+    private var anim: ValueAnimator? = null
+    private val dead = 0.12f
+
+    private fun range() = (height / 2f - 30f * d).coerceAtLeast(1f)
+
+    private val repeater = object : Runnable {
+        override fun run() {
+            if (dir == 0) return
+            fire()
+            // közel a középhez lassan, a szélén gyorsan ismétel
+            val t = ((abs(pos) - dead) / (1f - dead)).coerceIn(0f, 1f)
+            postDelayed(this, (380 - 250 * t).toLong())
+        }
+    }
+
+    private fun fire() {
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        flash = 1f
+        if (dir > 0) onUp() else onDown()
+        invalidate()
+    }
+
+    private fun setPos(y: Float) {
+        pos = ((height / 2f - y) / range()).coerceIn(-1f, 1f)
+        val nd = if (pos > dead) 1 else if (pos < -dead) -1 else 0
+        if (nd != dir) {
+            dir = nd
+            removeCallbacks(repeater)
+            if (dir != 0) { fire(); postDelayed(repeater, 380) }
+        }
+        invalidate()
+    }
+
+    private fun withA(c: Int, a: Int) = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val w = MeasureSpec.getSize(ws)
+        val h = if (MeasureSpec.getMode(hs) == MeasureSpec.EXACTLY) MeasureSpec.getSize(hs)
+        else (190f * d).toInt()
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                anim?.cancel()
+                setPos(e.y)
+            }
+            MotionEvent.ACTION_MOVE -> setPos(e.y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release()
+        }
+        return true
+    }
+
+    private fun release() {
+        removeCallbacks(repeater)
+        dir = 0
+        anim?.cancel()
+        anim = ValueAnimator.ofFloat(pos, 0f).apply {
+            duration = 180
+            addUpdateListener { pos = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(repeater)
+        anim?.cancel()
+        dir = 0; pos = 0f
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val inset = 6f * d
+        rect.set(inset, inset, w - inset, h - inset)
+        val cr = min(rect.width(), rect.height()) / 2f
+        val cx = w / 2f
+        val mid = h / 2f
+
+        // test
+        p.style = Paint.Style.FILL
+        p.color = 0x66000000
+        rect.offset(0f, 3f * d); canvas.drawRoundRect(rect, cr, cr, p); rect.offset(0f, -3f * d)
+        p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
+            0xFF3C424B.toInt(), 0xFF17191D.toInt(), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect, cr, cr, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.4f * d
+        p.color = withA(accent, if (dir != 0) 200 else 90)
+        canvas.drawRoundRect(rect, cr, cr, p)
+
+        // sín
+        val top = mid - range()
+        val bot = mid + range()
+        p.strokeWidth = 6f * d
+        p.color = 0xFF0B0C0E.toInt()
+        canvas.drawLine(cx, top, cx, bot, p)
+        // kitöltés a középtől a gombig
+        val ty = mid - pos * range()
+        p.color = withA(accent, 230)
+        canvas.drawLine(cx, mid, cx, ty, p)
+        // középjel
+        p.strokeWidth = 2f * d
+        p.color = 0x88FFFFFF.toInt()
+        canvas.drawLine(cx - 14f * d, mid, cx + 14f * d, mid, p)
+
+        // + / − jelek
+        p.style = Paint.Style.FILL
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = 20f * d
+        p.color = if (dir > 0) accent else 0xCCFFFFFF.toInt()
+        canvas.drawText("+", cx, rect.top + 22f * d, p)
+        p.color = if (dir < 0) accent else 0xCCFFFFFF.toInt()
+        canvas.drawText("−", cx, rect.bottom - 8f * d, p)
+
+        // gomb
+        val r = 15f * d
+        p.color = withA(accent, (60 + 120 * flash).toInt())
+        canvas.drawCircle(cx, ty, r + 6f * d, p)
+        p.shader = LinearGradient(0f, ty - r, 0f, ty + r,
+            0xFFE6E9EE.toInt(), 0xFF8A919B.toInt(), Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, ty, r, p)
+        p.shader = null
+
+        // felirat
+        p.textSize = 9f * d
+        p.color = 0xAAFFFFFF.toInt()
+        canvas.save()
+        canvas.rotate(-90f, rect.left + 12f * d, mid)
+        canvas.drawText(title, rect.left + 12f * d, mid + 3f * d, p)
+        canvas.restore()
+
+        if (flash > 0f) { flash = max(0f, flash - 0.08f); postInvalidateOnAnimation() }
+    }
+}

@@ -113,6 +113,13 @@ class MainActivity : AppCompatActivity() {
     private var pending: Updater.Info? = null
     private var resumeUpdate = false
     private var lastUpdateCheck = -1L
+    private var autoTriedBuild = -1
+    private val autoUpdate = object : Runnable {
+        override fun run() {
+            checkUpdate(silent = true)
+            handler.postDelayed(this, 15 * 60 * 1000L)
+        }
+    }
     private var lastQr = ""
     private var lastQrAt = 0L
     private var lastCmd = "KÉSZ"
@@ -190,13 +197,16 @@ class MainActivity : AppCompatActivity() {
         if (resumeUpdate && p != null && Updater.canInstall(this)) {
             resumeUpdate = false
             showUpdateDialog(p, autoStart = true)
-        } else if (lastUpdateCheck < 0 || SystemClock.elapsedRealtime() - lastUpdateCheck > 30 * 60 * 1000L) {
+        } else if (lastUpdateCheck < 0 || SystemClock.elapsedRealtime() - lastUpdateCheck > 5 * 60 * 1000L) {
             checkUpdate(silent = true)
         }
+        handler.removeCallbacks(autoUpdate)
+        handler.postDelayed(autoUpdate, 15 * 60 * 1000L)
     }
 
     override fun onPause() {
         handler.removeCallbacks(clock)
+        handler.removeCallbacks(autoUpdate)
         if (scanning) stopScan(saveChoice = false)
         super.onPause()
     }
@@ -481,7 +491,7 @@ class MainActivity : AppCompatActivity() {
             }
             controls.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(RockerKey(this@MainActivity, "HANGERŐ", cBlue,
+                addView(VolumeSlider(this@MainActivity, "HANGERŐ", cBlue,
                     { send(Key.VOL_UP, repeatable = true) }, { send(Key.VOL_DOWN, repeatable = true) }),
                     LinearLayout.LayoutParams(0, rockerH, 1f).apply { setMargins(dp(4), dp(8), dp(4), dp(4)) })
                 addView(mid, LinearLayout.LayoutParams(0, rockerH, 1.1f).apply { setMargins(dp(4), dp(8), dp(4), dp(4)) })
@@ -754,6 +764,11 @@ class MainActivity : AppCompatActivity() {
                         info.build > BuildConfig.BUILD_NUMBER -> {
                             pending = info; refreshUi()
                             if (!silent) showUpdateDialog(info)
+                            else if (autoTriedBuild != info.build && !isFinishing) {
+                                // Automata önfrissülés: új verziónál magától letölt és telepít.
+                                autoTriedBuild = info.build
+                                showUpdateDialog(info, autoStart = Updater.canInstall(this))
+                            }
                         }
                         else -> {
                             pending = null; refreshUi()
